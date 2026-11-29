@@ -91,7 +91,24 @@
     return s ? s.padEnd(10, '0') : '9999';
   };
   /** Oldest first by date of birth; people without a date keep the order the admin entered them. */
-  F.byAge = (a, b) => birthKey(a).localeCompare(birthKey(b)) || String((a && a.created_at) || '').localeCompare(String((b && b.created_at) || '')) || F.fullName(a).localeCompare(F.fullName(b));
+  /** Birth order among brothers and sisters: the Birth order field, or a number the admin wrote in the name
+      ("01 ANWARI BEGAM", "ZUBEDA KHATOON (1)"). */
+  F.birthOrder = (p) => {
+    if (!p) return null;
+    const n = parseInt(p.birth_order, 10);
+    if (n > 0) return n;
+    const name = String(p.first_name || '').trim();
+    const m = name.match(/^(\d{1,3})[\s.)\-]+\S/) || name.match(/\((\d{1,3})\)\s*$/) || String(p.last_name || '').match(/\((\d{1,3})\)\s*$/);
+    return m ? parseInt(m[1], 10) : null;
+  };
+  /** Oldest first: birth order, then date of birth, then the order the admin entered them. */
+  F.byAge = (a, b) => {
+    const oa = F.birthOrder(a), ob = F.birthOrder(b);
+    if (oa != null && ob != null && oa !== ob) return oa - ob;
+    return birthKey(a).localeCompare(birthKey(b))
+      || (oa != null && ob == null ? -1 : oa == null && ob != null ? 1 : 0)
+      || String((a && a.created_at) || '').localeCompare(String((b && b.created_at) || '')) || F.fullName(a).localeCompare(F.fullName(b));
+  };
 
   /** Index people for fast lookups. */
   F.buildIndex = (people) => {
