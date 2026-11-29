@@ -4,7 +4,7 @@
 (function (root) {
   const PERSON_COLS = ['id', 'slug', 'first_name', 'middle_name', 'last_name', 'maiden_name', 'nickname', 'gender',
     'birth_date', 'birth_place', 'death_date', 'death_place', 'is_living', 'current_place', 'occupation', 'bio',
-    'photo_url', 'father_id', 'mother_id', 'spouse_ids', 'visible', 'sample', 'created_at', 'entered_by', 'photo_caption'];
+    'photo_url', 'father_id', 'mother_id', 'spouse_ids', 'visible', 'sample', 'created_at', 'entered_by', 'photo_caption', 'birth_order'];
   const pickPerson = (p) => {
     p = root.Family ? root.Family.upperPerson(p) : p;
     const o = {};
@@ -97,10 +97,13 @@
       async savePerson(p) {
         let row = pickPerson(p);
         if (this.captionMissing) delete row.photo_caption;
+        if (this.orderMissing) delete row.birth_order;
         let { error } = await sb.from('people').upsert(row);
-        if (error && /photo_caption/.test(error.message || '')) {
-          // The database has not had the one-time update for photo captions yet: save everything else.
-          this.captionMissing = true; delete row.photo_caption;
+        for (let tries = 0; error && tries < 2; tries++) {
+          // A column the database has not been updated for yet: save everything else.
+          if (/photo_caption/.test(error.message || '')) { this.captionMissing = true; delete row.photo_caption; }
+          else if (/birth_order/.test(error.message || '')) { this.orderMissing = true; delete row.birth_order; }
+          else break;
           ({ error } = await sb.from('people').upsert(row));
         }
         if (error) throw new Error(error.message);
@@ -110,6 +113,7 @@
         for (let i = 0; i < list.length; i += 400) {
           const rows = list.slice(i, i + 400).map(pickPerson);
           if (this.captionMissing) rows.forEach((r) => delete r.photo_caption);
+          if (this.orderMissing) rows.forEach((r) => delete r.birth_order);
           const { error } = await sb.from('people').upsert(rows);
           if (error) throw new Error(error.message);
         }

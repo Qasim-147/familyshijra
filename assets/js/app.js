@@ -1218,6 +1218,7 @@
     ['nickname', 'Known in the family as', true],
     ['maiden_name', 'Family name at birth (if changed)', false],
     ['gender', 'Gender', true],
+    ['birth_order', 'Birth order among brothers & sisters', true],
     ['status', 'Living or passed away', true],
     ['birth_date', 'Date of birth', true],
     ['birth_place', 'Place of birth', true],
@@ -1250,6 +1251,8 @@
         <div class="seg" role="radiogroup" aria-labelledby="${prefix}GenderL">
           ${[['male', 'Male'], ['female', 'Female'], ['other', 'Other']].map(([g, l]) => `<label><input type="radio" name="gender" value="${g}" ${p.gender === g ? 'checked' : ''}><span>${l}</span></label>`).join('')}
         </div></div>` : ''}
+      ${on('birth_order') ? `<div class="field"><label for="${prefix}Order">Birth order</label><input id="${prefix}Order" name="birth_order" type="number" min="1" max="99" inputmode="numeric" value="${esc(p.birth_order || '')}" placeholder="1 = eldest">
+        <span class="hint">Among brothers and sisters: 1 for the eldest, 2 for the next… Used to list them in order.</span></div>` : ''}
     </div>
     ${on('status') ? `<div class="field"><span class="lbl" id="${prefix}LivingL">Status</span>
       <div class="seg" role="radiogroup" aria-labelledby="${prefix}LivingL">
@@ -1300,6 +1303,7 @@
       const v = (fd.get(k) || '').toString().trim(); o[k] = v || null;
     }
     for (const k of ['birth_date', 'death_date']) if (o[k]) { const d = F.parseDate(o[k]); if (d) o[k] = d; }
+    { const bo = form.querySelector('[name="birth_order"]'); if (bo) { const n = parseInt(bo.value, 10); o.birth_order = n >= 1 && n <= 99 ? n : null; } }
     if (form.querySelector('input[name=is_living]')) {
       o.is_living = fd.get('is_living') !== 'no';
       if (o.is_living) { if ('death_date' in o) o.death_date = null; if ('death_place' in o) o.death_place = null; } else if ('current_place' in o) o.current_place = null;
