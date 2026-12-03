@@ -20,6 +20,11 @@
     setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 500);
   }
 
+  async function fnError(error) {
+    try { const b = await error.context.json(); if (b && b.error) return b.error; } catch (e) { /* no JSON body */ }
+    return error.message || String(error);
+  }
+
   function createSupabaseStore(cfg) {
     // An emailed invite or password-reset link lands here with type=invite / type=recovery in the address.
     const linkType = (String(location.hash).match(/type=(invite|recovery|signup|magiclink)/) || [])[1] || null;
@@ -59,6 +64,15 @@
     const refreshPeople = debounce(() => loadPeople().catch(console.error), 400);
     const refreshSubs = debounce(() => loadSubs().catch(console.error), 400);
 
+    // A User ID without "@" is the shared family login, stored as an internal address.
+    const toEmail = (id) => { id = String(id || '').trim().toLowerCase(); return id.includes('@') ? id : `${id}@family.shijra.app`; };
+    let member = false;
+    async function checkMember() {
+      const { data: { session } } = await sb.auth.getSession();
+      if (!session) { member = false; return false; }
+      const { data, error } = await sb.rpc('is_member');
+      member = error ? admin : !!data; return member;
+    }
     async function checkAdmin() {
       const { data: { session } } = await sb.auth.getSession();
       if (!session) { admin = false; return false; }
@@ -72,7 +86,13 @@
       photoMax: 700,
       heroMax: 1600,
       async init() {
-        await checkAdmin();
+        await checkAdmin(); await checkMember();
+        if (!member) {
+          // Not logged in: only the site's title and look (settings) are loaded, for the login screen.
+          await loadSettings();
+          const { data: { session } } = await sb.auth.getSession();
+          return { isAdmin: false, needsLogin: true, canSubmit: false, needsPassword: !!(session && (linkType === 'invite' || linkType === 'recovery')), signedInEmail: session ? session.user.email : null };
+        }
         sb.channel('family-live')
           .on('postgres_changes', { event: '*', schema: 'public', table: 'people' }, refreshPeople)
           .on('postgres_changes', { event: '*', schema: 'public', table: 'settings' }, () => loadSettings())
@@ -150,13 +170,25 @@
         }
         return sb.storage.from(cfg.photoBucket || 'photos').getPublicUrl(path).data.publicUrl;
       },
-      async login(email, password) {
-        const { error } = await sb.auth.signInWithPassword({ email, password });
-        if (error) throw new Error(error.message);
-        const ok = await checkAdmin();
-        if (!ok) { await sb.auth.signOut(); throw new Error('This account is not an admin. Add it to the admins table (see README).'); }
-        await Promise.all([loadPeople(), loadSubs()]);
-        return true;
+      /** Log in with a User ID (family login) or an email (admin). Returns { isAdmin, isMember }. */
+      async login(id, password, { adminOnly = false } = {}) {
+        const { error } = await sb.auth.signInWithPassword({ email: toEmail(id), password });
+        if (error) throw new Error(/invalid login|invalid credentials/i.test(error.message) ? 'Wrong User ID or password.' : error.message);
+        await checkAdmin(); await checkMember();
+        if (adminOnly && !admin) { await sb.auth.signOut(); admin = false; member = false; throw new Error('This account is not an admin.'); }
+        if (!member) { await sb.auth.signOut(); throw new Error('This login is not allowed to open the shijra. Ask the family admin.'); }
+        peopleSig = ''; await Promise.all([loadPeople(), loadSettings(), loadSubs()]);
+        return { isAdmin: admin, isMember: member };
+      },
+      async getFamilyLogin() {
+        const { data, error } = await sb.functions.invoke('family-login', { body: { action: 'get' } });
+        if (error) throw new Error(await fnError(error));
+        return data && data.login_id;
+      },
+      async setFamilyLogin(loginId, password) {
+        const { data, error } = await sb.functions.invoke('family-login', { body: { action: 'set', login_id: loginId, password } });
+        if (error) throw new Error(await fnError(error));
+        return data && data.login_id;
       },
       async setPassword(password) {
         const { error } = await sb.auth.updateUser({ password });
@@ -164,7 +196,7 @@
         await checkAdmin(); await Promise.all([loadPeople(), loadSubs()]);
         return admin;
       },
-      async logout() { await sb.auth.signOut(); admin = false; await Promise.all([loadPeople(), loadSubs()]); },
+      async logout() { await sb.auth.signOut(); admin = false; member = false; },
       async resetPassword(email) {
         const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.href.split('#')[0] + '#admin' });
         if (error) throw new Error(error.message);

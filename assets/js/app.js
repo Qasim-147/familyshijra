@@ -176,7 +176,9 @@
     $('#searchBox').hidden = !s.search_enabled;
     const canAdd = admin();
     $('#addBtn').hidden = !canAdd; $('#heroAdd').hidden = !canAdd;
-    $('#adminBtn').hidden = false; $('#adminBtn .label').textContent = S.isAdmin ? 'Admin' : (matchMedia('(max-width: 820px)').matches ? 'Login' : 'Admin login');
+    // Only the admin sees the Admin button; anyone logged in sees Log out.
+    $('#adminBtn').hidden = !S.isAdmin; $('#adminBtn .label').textContent = 'Admin';
+    { const lo = $('#logoutBtn'); if (lo) lo.hidden = !(S.store && S.store.supportsLogin && S.loggedIn); }
     $('#heroBot').hidden = !s.bot_enabled;
     $('#elders').hidden = !s.show_elders; $('#relations').hidden = !s.relationship_finder;
     $$('[data-sec="elders"]').forEach((a) => { a.hidden = !s.show_elders; });
@@ -1529,7 +1531,7 @@
     f.addEventListener('submit', async (e) => {
       e.preventDefault(); $('#lErr').textContent = '';
       const b = $('button[type=submit]', f); b.disabled = true; b.textContent = 'Signing in…';
-      try { await S.store.login($('#lEmail').value.trim(), $('#lPass').value); S.isAdmin = true; applySettings(); applyVisibility(); toast('Signed in.'); }
+      try { await S.store.login($('#lEmail').value.trim(), $('#lPass').value, { adminOnly: true }); S.isAdmin = true; applySettings(); applyVisibility(); toast('Signed in.'); }
       catch (err) { $('#lErr').textContent = err.message || String(err); b.disabled = false; b.textContent = 'Sign in'; }
     });
     $('#lReset').onclick = async () => {
@@ -1579,7 +1581,14 @@
   function adminSettings(el) {
     const s = S.settings;
     const sw = (key, label, hint) => `<div class="switch"><div class="txt"><b>${label}</b><small>${hint}</small></div><label class="toggle"><input type="checkbox" name="${key}" ${s[key] ? 'checked' : ''} aria-label="${esc(label)}"><span></span></label></div>`;
-    el.innerHTML = `<form id="setForm" class="admin-inner" novalidate>
+    el.innerHTML = `${S.store.setFamilyLogin ? `<form class="card" id="famForm" novalidate><h3>Family login (for visitors)</h3>
+        <p class="muted" style="margin:4px 0 10px">Everyone except the admin opens the shijra with this one User ID and password. Share it only with family. Devices that are already logged in stay logged in until someone presses Log out there.</p>
+        <p style="margin:0 0 10px">Current User ID: <b id="famCurrent">checking…</b></p>
+        <div class="grid2"><div class="field"><label for="famId">User ID</label><input id="famId" type="text" autocapitalize="none" spellcheck="false" autocomplete="off" placeholder="e.g. siddiqui-family"></div>
+        <div class="field"><label for="famPass">New password</label><input id="famPass" type="text" autocomplete="new-password" placeholder="At least 6 characters"></div></div>
+        <div class="form-error" id="famErr" role="alert"></div>
+        <div class="toolbar"><button class="btn primary" type="submit">Save family login</button></div></form>` : ''}
+      <form id="setForm" class="admin-inner" novalidate>
       <div class="card"><h3>Website</h3>
         <div class="grid2" style="margin-top:10px">
           <div class="field"><label for="sTitle">Site name</label><input id="sTitle" name="site_title" type="text" maxlength="80" value="${esc(s.site_title)}"></div>
@@ -1623,6 +1632,21 @@
       <div class="toolbar" style="position:sticky;bottom:0;background:var(--bg);padding:12px 0"><button class="btn primary" type="submit">Save settings</button><span class="muted" id="setMsg"></span></div>
     </form>`;
     const rootPick = personPicker($('#sRoot', el), { value: s.root_id, placeholder: 'Search for the founding ancestor', people: () => S.allPeople });
+    const famForm = $('#famForm', el);
+    if (famForm) {
+      S.store.getFamilyLogin().then((id) => { $('#famCurrent', el).textContent = id || 'not set yet'; if (id && !$('#famId', el).value) $('#famId', el).value = id; })
+        .catch((err) => { $('#famCurrent', el).textContent = 'could not check (' + (err.message || err) + ')'; });
+      famForm.addEventListener('submit', async (e) => {
+        e.preventDefault(); const err = $('#famErr', el); err.textContent = '';
+        const id = $('#famId', el).value.trim(), pw = $('#famPass', el).value;
+        if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{2,39}$/.test(id)) { err.textContent = 'User ID: 3 to 40 letters or numbers (dots, dashes and underscores allowed), no spaces.'; return; }
+        if (pw.length < 6) { err.textContent = 'Password: at least 6 characters.'; return; }
+        const b = $('button[type=submit]', famForm); b.disabled = true; b.textContent = 'Saving…';
+        try { const saved = await S.store.setFamilyLogin(id, pw); $('#famCurrent', el).textContent = saved; $('#famPass', el).value = ''; toast('Family login saved. Share the User ID and password with the family.'); }
+        catch (er) { err.textContent = 'Couldn\'t save: ' + (er.message || er); }
+        finally { b.disabled = false; b.textContent = 'Save family login'; }
+      });
+    }
     // Homepage photo: saved straight away, separately from the rest of the settings form.
     const heroMsg = (t, bad) => { const m = $('#sHeroMsg', el); m.textContent = t; m.style.color = bad ? 'var(--danger, #b3261e)' : ''; };
     const saveHero = async (url, done) => {
@@ -1779,7 +1803,7 @@
       case 'open-bot': toggleBot(true); break;
       case 'share': copyLink(id); break;
       case 'close-admin': closeAdmin(); break;
-      case 'logout': await S.store.logout(); S.isAdmin = false; applySettings(); applyVisibility(); renderAdmin(); toast('Signed out.'); break;
+      case 'logout': await doLogout(); break;
       case 'preview-visitor': S.previewVisitor = true; closeAdmin(); applySettings(); applyVisibility(); break;
       case 'exit-preview': S.previewVisitor = false; applySettings(); applyVisibility(); break;
       default:
@@ -1911,12 +1935,48 @@
     });
   }
 
+  // ---------- login screen ----------
+  async function doLogout() {
+    try { await S.store.logout(); } catch (e) { /* signed out anyway */ }
+    location.hash = ''; location.reload();
+  }
+  function showGate() {
+    const g = $('#gate'); if (!g) return;
+    const s = { ...DEFAULTS, ...(S.settings || {}) };
+    $('#gateTitle').textContent = s.site_title || 'Family Shijra';
+    $('#gateLocal').textContent = s.site_title_local || '';
+    document.title = (s.site_title || 'Family Shijra') + ' · Log in';
+    document.body.classList.add('locked'); g.hidden = false;
+    setTimeout(() => $('#gateId').focus(), 50);
+  }
+  function wireGate() {
+    const f = $('#gateForm'); if (!f || f.dataset.wired) return; f.dataset.wired = '1';
+    $('#gateShow').onclick = () => { const p = $('#gatePass'); const show = p.type === 'password'; p.type = show ? 'text' : 'password'; $('#gateShow').textContent = show ? 'Hide' : 'Show'; $('#gateShow').setAttribute('aria-pressed', String(show)); };
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const id = $('#gateId').value.trim(), pw = $('#gatePass').value, err = $('#gateErr'); err.textContent = '';
+      if (!id || !pw) { err.textContent = 'Enter your User ID and password.'; return; }
+      const b = $('.gate-btn', f); b.disabled = true; b.textContent = 'Logging in…';
+      try {
+        const r = await S.store.login(id, pw);
+        S.isAdmin = !!r.isAdmin; S.loggedIn = true;
+        $('#gate').hidden = true; document.body.classList.remove('locked'); $('#gatePass').value = '';
+        applySettings(); applyVisibility(); setTimeout(route, 60);
+        toast(S.isAdmin ? 'Welcome back. You are logged in as admin.' : 'Welcome to the family shijra.');
+      } catch (er) { err.textContent = er.message || String(er); }
+      finally { b.disabled = false; b.textContent = 'Log in'; }
+    });
+  }
+
   // ---------- boot ----------
   async function boot(store) {
     S.store = store;
+    $('#logoutBtn') && ($('#logoutBtn').onclick = doLogout);
+    let locked = false;
     try {
       const info = await store.init();
       S.isAdmin = !!info.isAdmin; S.canSubmit = info.canSubmit !== false; S.setupMode = !!info.setupMode;
+      locked = !!info.needsLogin; S.loggedIn = store.supportsLogin && !locked;
       if (info.needsPassword) setTimeout(() => openSetPassword(info.signedInEmail), 300);
     } catch (err) {
       console.error(err);
@@ -1924,12 +1984,15 @@
       return;
     }
     let routed = false;
+    if (locked) { S.settings = { ...DEFAULTS, ...(S.settings || {}) }; wireGate(); }
     applySettings();
-    store.subscribeSettings((s) => { S.settings = { ...DEFAULTS, ...(s || {}) }; relCache.clear(); applySettings(); if (S.people.length) renderAll(); });
+    store.subscribeSettings((s) => { S.settings = { ...DEFAULTS, ...(s || {}) }; relCache.clear(); applySettings(); if (S.people.length) renderAll(); if (document.body.classList.contains('locked')) showGate(); });
+    if (locked) showGate();
     store.subscribeSubmissions((list) => { S.subs = (list || []).slice().sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || ''))); updateBadge(); });
     store.subscribePeople((list) => {
       setPeople(list || []);
       applySettings();
+      if (document.body.classList.contains('locked')) return;
       if (!routed && S.people.length) { routed = true; setTimeout(route, 60); }
       else if (!routed && /^#(admin|add)$/.test(location.hash)) { routed = true; route(); }
     });

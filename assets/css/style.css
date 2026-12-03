@@ -822,3 +822,25 @@ h2 { font-size: clamp(1.7rem, 3.4vw, 2.4rem); }
 .hero-photo .founders { position: static; transform: none; margin: 26px auto 0; display: flex; width: fit-content; }
 .hero-figure:has(.founders:not(:empty)) .hero-note { margin-top: 18px; }
 .hero-prev { border-radius: 6px; object-fit: contain; }
+
+/* ---------- Login screen ---------- */
+body.locked { overflow: hidden; }
+body.locked > :not(.gate):not(svg):not(script):not(noscript):not(#toastHost) { display: none !important; }
+.gate { position: fixed; inset: 0; z-index: 500; display: grid; place-items: center; padding: 24px 16px; overflow: auto;
+  background: var(--night) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 80 80'%3E%3Cg fill='none' stroke='%23d8b766' stroke-opacity='.08'%3E%3Cpolygon points='40,14 66,40 40,66 14,40'/%3E%3Cpolygon points='21.6,21.6 58.4,21.6 58.4,58.4 21.6,58.4'/%3E%3C/g%3E%3C/svg%3E"); }
+.gate[hidden] { display: none; }
+.gate-card { width: min(400px, 100%); padding: 32px 28px 26px; border-radius: 20px; background: var(--surface); color: var(--ink);
+  box-shadow: 0 0 0 1px rgb(216 183 102 / .45), 0 30px 70px rgb(0 0 0 / .45); text-align: center; }
+.gate-mark { width: 46px; height: 46px; color: var(--gold); display: block; margin: 0 auto 6px; }
+.gate-card .urdu { font-family: 'Amiri', serif; color: var(--gold); font-size: 1.25rem; min-height: 1em; }
+.gate-card h1 { font-family: var(--font-display); font-size: 1.6rem; margin: 2px 0 6px; line-height: 1.2; }
+.gate-sub { color: var(--muted); margin: 0 0 18px; font-size: .92rem; }
+.gate-card .field { text-align: left; margin-bottom: 12px; }
+.gate-card .field input { width: 100%; }
+.pass-wrap { position: relative; }
+.pass-wrap input { padding-right: 64px; }
+.pass-show { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); border: 0; background: none; color: var(--accent, #1f6f5c); font-weight: 700; font-size: .82rem; cursor: pointer; padding: 6px 8px; border-radius: 8px; }
+.pass-show:focus-visible { outline: 2px solid var(--gold); }
+.gate-btn { width: 100%; justify-content: center; margin-top: 4px; min-height: 46px; font-size: 1rem; }
+.gate-card .form-error { min-height: 1.2em; text-align: left; margin: 0 0 6px; }
+.gate-note { margin: 16px 0 0; font-size: .78rem; color: var(--muted); line-height: 1.45; }

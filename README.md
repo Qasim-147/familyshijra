@@ -95,6 +95,14 @@ Open http://localhost:8000. Without Supabase configured it runs in **setup previ
 
 Each person also has a **Show on the public tree** switch (Admin → People), so an admin can keep someone visible to admins only.
 
+## Private site: login screen
+
+- The site opens on a login screen. Nobody sees the shijra until they log in.
+- **Family (visitors)** use one shared User ID and password, set by the admin in **Admin → Settings → Family login**.
+- **Admin** logs in on the same screen with the admin email and password.
+- The database itself only gives family data to logged-in family and admins (policy in `supabase/migrations/2026-12-03_private_family.sql`), and the site asks search engines not to index it.
+- The shared login is managed by the `family-login` Supabase Edge Function (admin only).
+
 ## Photos, captions and duplicates
 
 - **Change a photo**: open the person's profile and use **Change photo** (or Edit → Photo). Photos must be JPG or PNG; iPhone HEIC photos need saving as JPG first.
